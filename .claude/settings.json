@@ -43,7 +43,17 @@
       "Bash(for *)",
       "Bash(gs *)",
       "Bash(pdftk *)",
-      "Bash(mkdir *)"
+      "Bash(mkdir *)",
+      "Bash(mkdir -p \"c:/Users/adams/research/camila_paper/.claude/skills/micro-ct-segmentation\")",
+      "Bash(mkdir -p \"c:/Users/adams/research/camila_paper/.claude/skills/micro-ct-segmentation/references\")",
+      "Bash(python scripts/segment_cement.py segment 12-7 --step 1)",
+      "Bash(wmic process:*)",
+      "Bash(taskkill //PID 31004 //F)",
+      "Bash(taskkill //PID 12016 //F)",
+      "Bash(taskkill //PID 6196 //F)",
+      "Bash(taskkill //PID 17500 //F)",
+      "Bash(python scripts/render_3d.py 12-7)",
+      "Bash(python -c \"from scripts.segment_cement import load_specimen_config; c = load_specimen_config\\(''12-7''\\); print\\(c\\)\")"
     ]
   },
   "hooks": {

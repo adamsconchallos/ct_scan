@@ -5,8 +5,9 @@
      Keep this file under ~150 lines — Claude loads it every session.
      See the guide at docs/workflow-guide.html for full documentation. -->
 
-**Project:** [YOUR PROJECT NAME]
-**Institution:** [YOUR INSTITUTION]
+**Project:** Effect of CAD/CAM Cement Spacer Settings on Lithium Disilicate Crown Adaptation
+**PI:** Dr. Camila Figueroa
+**Institution:** University of Florida
 **Branch:** main
 
 ---
@@ -128,9 +129,27 @@ python scripts/quality_score.py Quarto/file.qmd
 
 ---
 
-## Current Project State
+## Study Design
 
-| Lecture | Beamer | Quarto | Key Content |
-|---------|--------|--------|-------------|
-| 1: [Topic] | `Lecture01_Topic.tex` | `Lecture1_Topic.qmd` | [Brief description] |
-| 2: [Topic] | `Lecture02_Topic.tex` | -- | [Brief description] |
+**Objective:** Evaluate the effect of two CAD cement spacer settings and three resin cement types on the marginal/internal adaptation of lithium disilicate crowns using micro-CT volumetric analysis.
+
+### Variables
+- **Spacer settings (2 levels):** Manufacturer-recommended film thickness | 120 µm
+- **Resin cements (3):** Variolink LC (Ivoclar) | Panavia V5 (Kuraray) | Bisco All Universal
+- **Crown material:** Lithium disilicate (e.max), CAD/CAM milled
+- **Specimen base:** Standardized premolar preparation, 3D-printed resin dies
+
+### Measurement & Analysis
+- **Scanner:** CT Scan Phoenix, 8 µm resolution
+- **Software:** 3D Slicer 5.10
+- **Outcome measures:** Cement volume, bubble detection, void area quantification, marginal gap, internal gap
+
+### Key Supporting Literature
+| Author | Year | Spacers Tested | Key Finding |
+|--------|------|---------------|-------------|
+| Kale | 2016 | 30/40/50 µm | Marginal fit improves with larger space (>30 µm) |
+| Zheng | 2022 | 30/60/120 µm | 60–120 µm acceptable; spacer affects marginal + internal fit |
+| Mendes | 2021 | 60/120/180 µm | Thicker cement = higher residual stress; 60–120 µm recommended |
+| Mously | -- | 30/60/100 µm | 30–60 µm recommended |
+| Mohammed T. | 2020 | 100/120 µm | 120 µm increases fracture strength |
+| Alrabeah | -- | 50–300 µm | SBS increases with thickness but drops at extremes |

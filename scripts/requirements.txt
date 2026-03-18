@@ -1,0 +1,6 @@
+SimpleITK
+numpy
+scipy
+matplotlib
+pandas
+pydicom
