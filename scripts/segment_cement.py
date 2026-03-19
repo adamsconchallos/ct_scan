@@ -141,86 +141,33 @@ CLASS_NAMES = {0: 'Air+Die', 1: 'Crown', 2: 'Cement', 3: 'Void'}
 MIN_BRIGHT_PIXELS = 10000
 
 
-def measure_control_crown(control_id: str, max_samples: int = 200000) -> float:
-    """Measure crown volume in a non-cemented control specimen.
+def compute_thresholds(volume: np.ndarray, has_cement: bool,
+                       max_samples: int = 200000) -> tuple:
+    """Compute segmentation thresholds for a specimen.
 
-    Uses 2-class Otsu to separate die from crown. The crown is the
-    only bright material (no cement), making segmentation straightforward.
-
-    Returns crown volume in mm³.
-    """
-    from skimage.filters import threshold_otsu
-
-    spec = load_specimen_config(control_id)
-    print(f"  Loading control specimen {control_id}...")
-    volume, spacing = load_dicom(spec["path"])
-    voxel_vol = spacing[0] * spacing[1] * spacing[2]
-
-    nonzero = volume[volume > 0].ravel()
-    rng = np.random.default_rng(42)
-    sample = rng.choice(nonzero, min(max_samples, len(nonzero)), replace=False)
-
-    T = threshold_otsu(sample)
-    crown_voxels = int(np.sum(volume >= T))
-    crown_vol = crown_voxels * voxel_vol
-    print(f"  Control {control_id}: T_crown={T:.0f}, "
-          f"crown={crown_vol:.2f} mm³ ({crown_voxels:,} voxels)")
-    return crown_vol
-
-
-def find_threshold_by_crown_volume(volume: np.ndarray, spacing: tuple,
-                                   target_crown_vol: float,
-                                   max_samples: int = 200000) -> tuple:
-    """Find crown/cement threshold by matching crown volume from control.
-
-    The paired control specimen (same crown, no cement) gives us the true
-    crown volume. In the cemented specimen, we sweep thresholds to find T2
-    where volume(T1..T2) = target_crown_vol. Everything above T2 is cement.
-
-    For non-cemented specimens (target_crown_vol=None), uses 2-class Otsu.
+    Cemented specimens: 3-class Otsu → (T1, T2) separating air+die | crown | cement.
+    Non-cemented specimens: 2-class Otsu → (T1,) separating air+die | crown.
 
     Returns:
-        (T1, T2, has_cement)
+        (T1, T2, has_cement) where T2=T1 if no cement.
     """
-    from skimage.filters import threshold_otsu
-
-    voxel_vol = spacing[0] * spacing[1] * spacing[2]
-    nonzero = volume[volume > 0].ravel()
+    all_nonzero = volume[volume > 0].ravel()
     rng = np.random.default_rng(42)
-    sample = rng.choice(nonzero, min(max_samples, len(nonzero)), replace=False)
+    if len(all_nonzero) > max_samples:
+        sample = rng.choice(all_nonzero, max_samples, replace=False)
+    else:
+        sample = all_nonzero
 
-    T1 = threshold_otsu(sample)
-    print(f"  T1 (die/crown, 2-class Otsu): {T1:.0f}")
-
-    if target_crown_vol is None:
-        # No-cement specimen — just use T1
-        crown_vol = int(np.sum(volume >= T1)) * voxel_vol
-        print(f"  Crown volume: {crown_vol:.2f} mm³ (no cement)")
+    if has_cement:
+        thresholds = threshold_multiotsu(sample, classes=3, nbins=256)
+        print(f"  3-class Otsu: T1={thresholds[0]:.0f} (die/crown), "
+              f"T2={thresholds[1]:.0f} (crown/cement)")
+        return thresholds[0], thresholds[1], True
+    else:
+        from skimage.filters import threshold_otsu
+        T1 = threshold_otsu(sample)
+        print(f"  2-class Otsu: T1={T1:.0f} (die/crown)")
         return T1, T1, False
-
-    # Sweep T2 upward from T1 to find where crown volume matches control
-    total_above_T1 = int(np.sum(volume >= T1)) * voxel_vol
-    print(f"  Total above T1: {total_above_T1:.2f} mm³ (crown + cement)")
-    print(f"  Target crown from control: {target_crown_vol:.2f} mm³")
-
-    # Binary search for T2 (faster than linear sweep)
-    lo, hi = float(T1), float(np.max(volume))
-    for _ in range(50):  # 50 iterations of bisection = very precise
-        mid = (lo + hi) / 2
-        crown_at_mid = int(np.sum((volume >= T1) & (volume < mid))) * voxel_vol
-        if crown_at_mid < target_crown_vol:
-            lo = mid
-        else:
-            hi = mid
-
-    T2 = (lo + hi) / 2
-    crown_vol = int(np.sum((volume >= T1) & (volume < T2))) * voxel_vol
-    cement_vol = int(np.sum(volume >= T2)) * voxel_vol
-    print(f"  T2 (crown/cement, volume-matched): {T2:.0f}")
-    print(f"  Crown (T1..T2): {crown_vol:.2f} mm³")
-    print(f"  Cement (>=T2):  {cement_vol:.2f} mm³ (before skirt removal)")
-
-    return T1, T2, True
 
 
 def segment_volume(volume: np.ndarray, spacing: tuple,
@@ -291,78 +238,26 @@ def segment_volume(volume: np.ndarray, spacing: tuple,
 
 # --- Interior restriction (remove external cement leakage) ---
 
-def restrict_cement_to_interior(label_volume: np.ndarray,
-                                spacing: tuple) -> np.ndarray:
-    """Remove external cement (skirt) using per-axial-slice crown fill.
+def restrict_cement_to_interior(label_volume: np.ndarray) -> np.ndarray:
+    """Remove disconnected cement fragments by keeping largest 3D component.
 
-    On each axial (Z) slice the crown forms a ring. fill_holes on the crown
-    mask identifies the crown interior. Cement outside that interior is
-    external skirt and gets removed.
+    With a clean threshold (3-class Otsu), external leakage is mostly
+    disconnected from the main cement body. Keeping only the largest
+    connected component removes these fragments reliably.
 
-    Only applies on slices where the crown ring is closed (fill_holes
-    produces a reasonable interior). On margin slices where the ring has
-    gaps, fill_holes leaks and skirt removal is skipped — the
-    largest-component step handles those fragments instead.
-
-    Updates label_volume in-place: external cement voxels become class 0.
+    Updates label_volume in-place: fragment cement voxels become class 0.
     """
     total_before = int(np.sum(label_volume == 2))
     if total_before == 0:
         return label_volume
 
-    nz, ny, nx = label_volume.shape
-    removed_skirt = 0
-    skipped_open = 0
-
-    print("  Removing external cement (per-axial crown fill, closed-ring only)...")
-    for z in range(nz):
-        cement_slice = (label_volume[z] == 2)
-        if not np.any(cement_slice):
-            continue
-
-        crown_slice = (label_volume[z] == 1)
-        if not np.any(crown_slice):
-            # No crown on this slice — all cement is suspect, remove it
-            removed_skirt += int(np.sum(cement_slice))
-            label_volume[z][cement_slice] = 0
-            continue
-
-        # Fill holes in crown ring to get crown interior
-        crown_filled = ndimage.binary_fill_holes(crown_slice)
-        n_crown = int(np.sum(crown_slice))
-        n_interior = int(np.sum(crown_filled)) - n_crown
-
-        # Check if crown ring is closed: interior should be substantial
-        # relative to crown area. Open rings produce tiny or huge interiors.
-        # A closed ring with die inside: interior ≈ 30-80% of crown area.
-        if n_crown == 0 or n_interior < n_crown * 0.3:
-            # Ring is open at margin — skip this slice
-            skipped_open += 1
-            continue
-
-        # External cement = cement outside the filled crown region
-        external = cement_slice & ~crown_filled
-        n_ext = int(np.sum(external))
-        if n_ext > 0:
-            label_volume[z][external] = 0
-            removed_skirt += n_ext
-
-    print(f"    Removed {removed_skirt:,} skirt voxels "
-          f"({removed_skirt / total_before * 100:.1f}%), "
-          f"skipped {skipped_open} open-ring slices")
-
-    # --- Largest connected component cleanup ---
     cement_mask = (label_volume == 2)
-    total_after = int(np.sum(cement_mask))
 
     print("  Keeping largest 3D cement component...")
     labeled, n_components = ndimage.label(cement_mask)
     print(f"    Found {n_components} cement components")
 
     if n_components <= 1:
-        removed_total = total_before - total_after
-        print(f"    Total removed: {removed_total:,} voxels "
-              f"({removed_total / total_before * 100:.1f}%)")
         return label_volume
 
     sizes = np.bincount(labeled.ravel(), minlength=n_components + 1)
@@ -374,7 +269,7 @@ def restrict_cement_to_interior(label_volume: np.ndarray,
     for rank, comp_id in enumerate(top5):
         if sizes[comp_id] == 0:
             break
-        pct = sizes[comp_id] / total_after * 100
+        pct = sizes[comp_id] / total_before * 100
         print(f"    Component {rank + 1}: {int(sizes[comp_id]):,} voxels ({pct:.1f}%)")
     if n_components > 5:
         print(f"    ... and {n_components - 5} smaller components")
@@ -382,11 +277,9 @@ def restrict_cement_to_interior(label_volume: np.ndarray,
     external_mask = cement_mask & (labeled != largest_id)
     label_volume[external_mask] = 0
 
-    final_count = int(np.sum(label_volume == 2))
-    removed_total = total_before - final_count
-    print(f"    Kept largest: {largest_size:,} voxels")
-    print(f"    Total removed: {removed_total:,} voxels "
-          f"({removed_total / total_before * 100:.1f}%)")
+    removed = total_before - largest_size
+    print(f"    Removed {removed:,} fragment voxels "
+          f"({removed / total_before * 100:.1f}%)")
     return label_volume
 
 
@@ -633,21 +526,15 @@ def process_specimen(specimen_id: str, step: int = 1,
     # Auto-crop to region with crown+cement
     volume, x_offset = auto_crop(volume)
 
-    # Find thresholds: use paired control specimen for crown volume matching
-    control_id = spec["control"]
-    if control_id and cement_type != "none":
-        target_crown = measure_control_crown(control_id)
-        T1, T2, has_cement = find_threshold_by_crown_volume(
-            volume, spacing, target_crown)
-    else:
-        T1, T2, has_cement = find_threshold_by_crown_volume(
-            volume, spacing, target_crown_vol=None)
+    # Find thresholds
+    has_cement = cement_type != "none"
+    T1, T2, has_cement = compute_thresholds(volume, has_cement)
 
     label_volume = segment_volume(volume, spacing, has_cement, T1, T2, step=step)
 
     if has_cement:
-        # Remove cement that leaked onto outer crown/die surface
-        label_volume = restrict_cement_to_interior(label_volume, spacing)
+        # Remove disconnected cement fragments
+        label_volume = restrict_cement_to_interior(label_volume)
         # Detect voids within cement layer
         label_volume = detect_voids(label_volume)
 
@@ -661,7 +548,7 @@ def process_specimen(specimen_id: str, step: int = 1,
 
     if has_cement:
         results = compute_measurements(label_volume, spacing)
-        results['method'] = 'paired-volume threshold'
+        results['method'] = '3-class Otsu + largest component'
     else:
         results = measure_gap_no_cement(label_volume, spacing)
         results['method'] = 'gap measurement (no cement)'
@@ -715,10 +602,13 @@ def cmd_batch(args):
         print(f"\n{'='*60}")
         print("SUMMARY")
         print(f"{'='*60}")
-        print(f"{'Specimen':>10} {'Cement Type':>12} {'Spacer µm':>10} {'Cement mm³':>12} {'Crown mm³':>12}")
+        print(f"{'Specimen':>10} {'Cement Type':>12} {'Spacer µm':>10} {'Cement mm³':>12} {'Crown mm³':>12} {'Gap mm³':>10}")
         for sid, r in all_results.items():
+            cement_v = r.get('cement_volume_mm3', 0)
+            crown_v = r.get('crown_volume_mm3', 0)
+            gap_v = r.get('gap_volume_mm3', r.get('total_gap_volume_mm3', 0))
             print(f"{sid:>10} {r['cement']:>12} {r['spacer_um']:>10} "
-                  f"{r['cement_volume_mm3']:>12.4f} {r['crown_volume_mm3']:>12.4f}")
+                  f"{cement_v:>12.4f} {crown_v:>12.4f} {gap_v:>10.4f}")
 
         # Save summary CSV
         import pandas as pd
