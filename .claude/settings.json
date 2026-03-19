@@ -53,7 +53,8 @@
       "Bash(taskkill //PID 6196 //F)",
       "Bash(taskkill //PID 17500 //F)",
       "Bash(python scripts/render_3d.py 12-7)",
-      "Bash(python -c \"from scripts.segment_cement import load_specimen_config; c = load_specimen_config\\(''12-7''\\); print\\(c\\)\")"
+      "Bash(python -c \"from scripts.segment_cement import load_specimen_config; c = load_specimen_config\\(''12-7''\\); print\\(c\\)\")",
+      "Bash(python scripts/segment_cement.py segment 12-9 --step 2)"
     ]
   },
   "hooks": {

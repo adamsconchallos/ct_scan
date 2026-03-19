@@ -2,12 +2,14 @@
     "12-9": {
         "path": "data/12-9_DICOM",
         "cement": "Variolink",
-        "spacer_um": 120
+        "spacer_um": 120,
+        "control": "9"
     },
     "12-7": {
         "path": "data/12-7_DICOM/12-7_DICOM",
         "cement": "Variolink",
-        "spacer_um": 120
+        "spacer_um": 120,
+        "control": "7"
     },
     "7": {
         "path": "data/7_DICOM",
